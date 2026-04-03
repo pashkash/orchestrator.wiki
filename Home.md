@@ -1,13 +1,4 @@
-# An Engineering Approach to AI Development: Semantic Framework and Managed Orchestration
-
-## Working Title
-
-**The Illusion of Pure Autonomy: How a Software Cage and Semantic Framework Turn an AI Agent into an Engineer**
-
-Alternative options:
-- **Rigid Pipeline and Flexible Agent: Architecture for Predictable AI Development**
-- **Context Engineering over RAG: How We Forced the Agent to Read Documentation**
-- **From Prompts to Pipelines: LangGraph, OpenHands, and the Death of the "Deus ex Machina"**
+# Rigid Pipeline and Flexible Agent: Architecture for Predictable AI Development
 
 ---
 
@@ -163,11 +154,17 @@ This is convenient for a demo, but poorly suited for an engineering environment 
 
 Therefore, the top-level process is fixed as a pipeline:
 
-1. `collect`
-2. `plan`
-3. `execute`
-4. `validate`
-5. `human_gate`
+```mermaid
+graph TD
+    Start((Start)) --> Collect[1. Collect<br/>Context & Baseline]
+    Collect --> Plan[2. Plan<br/>Decompose to Subtasks]
+    Plan --> Execute[3. Execute<br/>Domain Roles]
+    Execute --> Validate[4. Validate<br/>Cross-domain Check]
+    Validate --> HumanGate{5. Human Gate<br/>Approval / Escalation}
+    HumanGate -->|Approve| Done((Done))
+    HumanGate -->|Replan| Plan
+    HumanGate -->|Fix| Execute
+```
 
 Such a pipeline is needed not for "rigidity for rigidity's sake," but to remove repetitive control noise from human work:
 
@@ -336,13 +333,14 @@ The reason is simple: a complex task is almost never solved in one pass, and cha
 A task card records:
 
 - Goal;
-- Context;
-- Plan;
-- Hypotheses;
-- Decisions;
-- Execution artifacts;
-- Review/test state;
-- Evidence and rollback considerations.
+- Task context;
+- Execution plan;
+- Hypotheses and decisions;
+- Structured output and review/test state;
+- Evidence and rollback considerations;
+- Product requirements that were read or changed;
+- Open questions and notes;
+- Commits and **documentation updates (Guides Changes) to prevent knowledge drift**.
 
 This is needed not for bureaucracy, but for managing multi-pass work:
 
@@ -353,13 +351,108 @@ This is needed not for bureaucracy, but for managing multi-pass work:
 
 This is why the external task artifact acts as the **working memory of the process**, not just a report.
 
+Below is an abbreviated example. In a real task card, fields such as `Parent`, `Areas`, `Created at`, `Updated at`, `Reviewer feedback`, `Product Requirements files read and changes`, `Open Questions and Notes`, and `Commits` are also mandatory and should not be skipped. Because the same template is used for both `Task` and `Subtask`, the example below shows an **executor / subtask-style card** with a filled `StructuredOutput`; in a parent `TASK.md`, this block is usually aggregated from neighboring subtask files rather than filled manually.
+
+**Example of a typical subtask card (abbreviated):**
+````markdown
+# Task 2026-04-02_0123__add-payment-method
+
+## Meta
+- Status: in_progress
+- Parent: none
+- Role: backend
+- Areas: backend
+- Repos:
+  - /root/dev-stage-squadder/app
+- Created at: 2026-04-02 01:23
+- Updated at: 2026-04-02 01:41
+- Template ver 0.3
+
+## Cognitive State
+### Goal
+Add Stripe support to the payment gateway.
+### Task context
+Read `PAYMENT_GUIDE.md`. Stripe API keys are already in the Vault.
+
+## Execution Plan
+- [x] Study the current `PaymentProviderInterface`
+- [x] Implement `StripeProvider`
+- [ ] Write integration tests (in progress)
+
+## StructuredOutput
+<structured_output role="backend">
+```yaml
+task_id: "2026-04-02_0123__add-payment-method"
+subtask_id: "backend-stripe"
+role: "backend"
+status: "failed"
+changes: ["app/src/Payment/StripeProvider.php"]
+commands_executed: ["composer require stripe/stripe-php"]
+tests_passed: []
+commits: []
+warnings: ["Tests are failing due to the Stripe API mock"]
+escalation: null
+summary: "Implementation is ready, but tests are failing."
+```
+</structured_output>
+
+## Review
+- Reviewer verdict: pass
+- Reviewer feedback: The code matches the interface, but the test harness needs rework.
+- Tester result: fail (mocking error)
+
+## Result/Answer
+- StripeProvider was added, but the task is not complete because the integration tests are still failing.
+### Evidence
+- [ ] API Tests passed
+- [x] Logs confirm (Stripe API returns 200 in dev mode)
+- [x] Reviewed by: Agent
+### Rollback Plan
+- [x] Revert composer.json and delete StripeProvider.php
+
+## Details
+### History / Decisions / Contracts
+- D1: Decided to use the official Stripe SDK instead of raw Guzzle (according to PAYMENT_GUIDE).
+
+### Hypotheses
+- H1: The issue is localized in the test mock rather than the production integration.
+
+### Product Requirements files read and changes
+- Not applicable: the task is technical/infrastructural and does not change product requirements.
+
+### Open Questions and Notes
+- Q1: Do we need a dedicated helper for mocking Stripe webhook signatures?
+- N1: Without updating the guide, the next agent will likely repeat the same mistake.
+
+## Commits
+- none
+
+## Guides Changes
+- PAYMENT_GUIDE.md — added a section on mocking Stripe in tests.
+````
+
 ---
 
 ## 10. Universal Quality Loop: `TaskUnit`
 
-Inside the working phases, the same pattern is used — **UNIVERSAL EXECUTION PIPELINE**:
+Inside the working phases, the same pattern is used — **UNIVERSAL EXECUTION PIPELINE**. At the conceptual level, this is the cycle `executor -> reviewer -> tester`, but in the real runtime mandatory guardrails are inserted between each step, so the actual loop looks like `executor -> guardrails -> reviewer -> guardrails -> tester -> guardrails`:
 
-**`executor -> reviewer -> tester -> guardrails`**
+```mermaid
+graph LR
+    Input[Subtask] --> Exec[Executor<br/>LLM]
+    Exec --> G1{Guardrails<br/>Python}
+    G1 -->|Fail| Exec
+    G1 -->|Pass| Rev[Reviewer<br/>LLM]
+    Rev --> G2{Guardrails<br/>Python}
+    G2 -->|Fail| Rev
+    G2 -->|Pass| Test[Tester<br/>LLM]
+    Test --> G3{Guardrails<br/>Python}
+    G3 -->|Fail| Test
+    G3 -->|Pass| Output[Structured<br/>Output]
+    
+    Rev -.->|Needs Fix| Exec
+    Test -.->|Needs Fix| Exec
+```
 
 In the specific implementation, Python guardrails are placed after every LLM step. The engineering meaning: **do not trust a single pass and a single representation of quality**.
 
@@ -396,7 +489,7 @@ If the agent:
 
 this should be caught by deterministic code, not expensive repeated reasoning.
 
-For example, a Python script parses `TASK.md`, checks that all `[ ]` checkboxes are closed, and if not—it returns OpenHands for rework (`NEEDS_FIX_EXECUTOR`) with strict feedback. This guarantees quality without wasting tokens on AI checking basic things.
+For example, a Python script parses `TASK.md`, checks that all `[ ]` checkboxes are closed, and that the `<structured_output>` block contains exactly 10 mandatory YAML fields (including `changes`, `commits`, `tests_passed`). If anything is missing, the script itself returns OpenHands for rework with the pipeline status `NEEDS_FIX_EXECUTOR`. It is important that this is a **pipeline repair-loop status**, not a `structured_output.status` value: the artifact itself stores portable statuses such as `done | failed | escalated | cancelled`. This guarantees quality without wasting tokens on AI checking basic things.
 
 This is how hard parts relieve the human of the most useless burden: manually forcing the model to be process-accurate.
 
@@ -444,16 +537,42 @@ Two standards are used for this.
 
 ### 12.1. SEM as an Anti-Drift Contract
 
-Semantic markup fixes the meaning of a method next to its implementation:
+Semantic markup fixes the meaning of a method next to its implementation. In the standard, this is not an arbitrary comment: SEM has a **stable id**, all fields are mandatory, the order is fixed, and in PHP it uses plain `//` / `/* */` comments to avoid conflicts with docblock annotations and generators. In the repository itself, human-facing fields such as `use_case` and `feature` are written in Russian; the example below is translated into English for readability.
 
-- `pre`;
-- `post`;
-- `invariant`;
-- `modifies`;
-- `errors`;
-- `depends`;
-- `idempotent`;
-- `logs`.
+**Example of an SEM contract in PHP:**
+```php
+// SEM_BEGIN billing.payment_service.withdraw:v1
+// type: METHOD
+// use_case: Withdraws funds from user balance
+// feature:
+//   - Subscription payment or one-time service
+// pre:
+//   - user.isActive() == true
+//   - user.balance >= amount
+// post:
+//   - user.balance == oldBalance - amount
+// invariant:
+//   - user.id remains unchanged
+// modifies (internal):
+//   - db.users
+//   - db.transactions
+// emits (external): -
+// errors:
+//   - InsufficientFundsException: pre[1] violated
+// depends:
+//   - TransactionRepository
+// sft: withdraw money from user balance after checking constraints
+// idempotent: false
+// logs: command: kubectl logs -n app -l app=php-fpm | grep PaymentService
+public function withdraw(User $user, int $amount): void {
+    // === PRE[1]: user.balance >= amount ===
+    if ($user->balance < $amount) {
+        throw new InsufficientFundsException();
+    }
+    // implementation...
+}
+// SEM_END billing.payment_service.withdraw:v1
+```
 
 This solves two tasks.
 
@@ -474,12 +593,15 @@ This creates a solid foundation for a future semantic fetch/indexing layer.
 
 AI-friendly logging is needed not only for observability.
 
-Its engineering value is that we force the system to write logs in such a way that OpenHands (Tester) can instantly find the cause of an error via `grep`, rather than reading thousands of lines of garbage:
+Its engineering value is that we force the system to write logs in such a way that OpenHands (Tester) can instantly find the cause of an error via `grep`, rather than reading thousands of lines of garbage. The critical part of the concept is not just "structured logs," but the **`[BELIEF] -> [GROUND] -> [DELTA]`** triad: what the system expected, what it actually got, and where exactly the mismatch occurred.
 
-- There are stable address tokens;
-- There is a `trace_id`;
-- There is a clear event format;
-- It is easy to link expectation, ground truth, and error path.
+**Example of an AI-Friendly Log (AFL):**
+```text
+[MatrixClient][createRoom][ExternalCall][BELIEF] trace_id=req-123-abc | Expecting room creation. task_id=42, attempt=1/3
+[MatrixClient][createRoom][ExternalCall][GROUND] trace_id=req-123-abc | response received. status_code=500, attempt=1/3
+[MatrixClient][createRoom][ExternalCall][DELTA] trace_id=req-123-abc | expected_status=2xx, actual_status=500. task_id=42
+[MatrixClient][createRoom][ErrorHandled][ERR:EXTERNAL] trace_id=req-123-abc | Matrix API 5xx. task_id=42, status_code=500, attempt=1/3
+```
 
 This is especially important in integration tests. If the agent can:
 
@@ -591,7 +713,26 @@ Since management in this framework is separated from execution, management becom
 
 ---
 
-## 16. Final Positioning
+## 16. Pipeline Economics: Model Routing (Frontier vs SLM)
+
+This strict division of labor has another non-obvious but powerful consequence: **economic efficiency**.
+
+In the classic approach, you are forced to use the most expensive and heavy models (Frontier models) for all tasks because the agent must hold the entire project context in its head and make architectural decisions at every step.
+
+In our semantic framework, tasks are strictly isolated. This allows for **model routing based on complexity**:
+
+- **Expensive models (Frontier)** are used in the `collect` and `plan` phases, and as the `reviewer`. Their job is to analyze the architecture, write the specification, decompose the task into `TASK.md` files, and conduct a deep semantic review.
+- **Cheap and fast SLMs (Small Language Models)** are used in the `execute` phase. Modern open models (e.g., in the 27B-31B class like Gemma or Qwen) show outstanding coding benchmarks but often fail at complex system planning.
+
+Here, their weakness is mitigated by the architecture. Why is an SLM excellent for coding? Because thanks to the pipeline, **it doesn't need to think about the architecture**. It receives a perfect micro-task: gathered context, a precise plan, semantic contracts (SEM), and ready-made interfaces.
+
+Its only job is to quickly and cheaply "type out" the code according to the contract. If it makes a syntax error or forgets to close a checklist, free Python guardrails will catch it. If it makes a logical error, the expensive `reviewer` will send it back for rework.
+
+As a result, the cost of generating a feature drops dramatically, the speed (Time-to-First-Token of smaller models) increases significantly, and the final quality is maintained by the rigid framework of the pipeline.
+
+---
+
+## 17. Final Positioning
 
 This approach should not be described as a "fully autonomous AI engineer."
 
@@ -631,6 +772,4 @@ When process management and layer responsibilities are properly separated, AI ce
 
 ---
 
-*I invite you to discuss! The source code of the orchestrator, examples of semantic markup, and guide templates can be found in this repository*
-
----
+*I invite you to discuss! The source code of the orchestrator, examples of semantic markup, and guide templates can be found in this repository.*
